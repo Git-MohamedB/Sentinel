@@ -110,6 +110,15 @@ class TestClientOllama(unittest.TestCase):
         client = ClientOllama(hote="http://localhost:11434")
         self.assertEqual(client.analyser('GET /contact.html'), "SAFE")
 
+    @patch("ollama_client.requests.post")
+    def test_verdict_indetermine(self, mock_post):
+        mock_resp = MagicMock()
+        mock_resp.json.return_value = {"response": "PEUT-ETRE"}
+        mock_post.return_value = mock_resp
+
+        client = ClientOllama(hote="http://localhost:11434")
+        self.assertEqual(client.analyser('GET /ambiguous'), "INDETERMINE")
+
     @patch("ollama_client.requests.post", side_effect=RuntimeError("timeout"))
     def test_erreur_reseau_ollama(self, _mock_post):
         client = ClientOllama(hote="http://localhost:11434")

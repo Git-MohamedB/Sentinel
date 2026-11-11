@@ -3,16 +3,23 @@ services:
   # Service Nginx — Serveur Web Vulnérable (Honey Pot)
   # ====================================================
   nginx:
-    image: nginx:alpine
+    image: nginxinc/nginx-unprivileged:1.27-alpine
     container_name: sentinel_nginx
     ports:
-      - "${HONEYPOT_BIND_IP:-127.0.0.1}:9090:80"
+      - "${HONEYPOT_BIND_IP:-127.0.0.1}:9090:8080"
     volumes:
       - ./logs:/var/log/nginx
     networks:
       - sentinel_net
     mem_limit: 256m
     cpus: 0.5
+    read_only: true
+    tmpfs:
+      - "/var/cache/nginx:size=32m,mode=1777"
+      - "/var/run:size=8m,mode=1777"
+      - "/tmp:size=16m,mode=1777"
+    cap_drop:
+      - ALL
     security_opt:
       - "no-new-privileges:true"
     restart: unless-stopped

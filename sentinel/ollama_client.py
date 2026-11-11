@@ -49,7 +49,15 @@ class ClientOllama:
             elif "SAFE" in verdict:
                 resultat = "SAFE"
             else:
-                resultat = "MENACE"
+                resultat = "INDETERMINE"
+                logger.warning(
+                    "Reponse Ollama non conforme au format attendu",
+                    extra={
+                        "event": "ollama_ambiguous_verdict",
+                        "latency_ms": elapsed_ms,
+                        "verdict": resultat,
+                    },
+                )
 
             logger.info(
                 f"Analyse Ollama terminée ({resultat})",

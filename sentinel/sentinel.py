@@ -110,6 +110,11 @@ class Sentinel:
                 f"[SAFE] Faux positif pour {ip}",
                 extra={"event": "false_positive", "ip": ip, "uri": infos["uri"], "verdict": "SAFE"},
             )
+        elif verdict == "INDETERMINE":
+            logger.warning(
+                f"[INDETERMINE] Verdict ambigu pour {ip}, aucun bannissement automatique",
+                extra={"event": "ambiguous_verdict", "ip": ip, "uri": infos["uri"], "verdict": "INDETERMINE"},
+            )
 
     def lancer(self):
         while not os.path.exists(self._fichier_log):
