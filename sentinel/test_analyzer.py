@@ -1,6 +1,7 @@
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -10,6 +11,7 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from analyzer import AnalyseurLigne
 from ban_manager import GestionnaireBannissement
 from ollama_client import ClientOllama
+from sentinel import Sentinel
 
 
 class TestAnalyseurLigne(unittest.TestCase):
@@ -90,6 +92,27 @@ class TestGestionnaireBannissement(unittest.TestCase):
             self.assertTrue(recharge.est_bannie("203.0.113.10"))
             self.assertEqual(recharge.nombre_bannies, 1)
 
+    def test_ban_concurrent_thread_safety(self):
+        """Verifie la coherence des bannissements concurrents sur disque et en memoire."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fichier_banni = os.path.join(tmpdir, "banned_ips.txt")
+            gestionnaire = GestionnaireBannissement(fichier_banni=fichier_banni)
+
+            def worker(idx: int) -> None:
+                ip = f"198.51.100.{idx % 5}"
+                gestionnaire.ban_ip(ip, "Test concurrence")
+
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(25)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+
+            self.assertEqual(gestionnaire.nombre_bannies, 5)
+            with open(fichier_banni, "r", encoding="utf-8") as f:
+                lignes = [line for line in f if line.strip()]
+            self.assertEqual(len(lignes), 5)
+
 
 class TestClientOllama(unittest.TestCase):
     @patch("ollama_client.requests.post")
@@ -123,6 +146,46 @@ class TestClientOllama(unittest.TestCase):
     def test_erreur_reseau_ollama(self, _mock_post):
         client = ClientOllama(hote="http://localhost:11434")
         self.assertEqual(client.analyser('GET /'), "ERREUR")
+
+
+class TestSentinelPipeline(unittest.TestCase):
+    def test_rotation_truncation_reopens_from_start(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = os.path.join(tmpdir, "access.log")
+            ban_path = os.path.join(tmpdir, "banned_ips.txt")
+            with open(log_path, "w", encoding="utf-8") as f:
+                f.write(("initial log line before rotation padding\n") * 4)
+
+            with patch.dict(os.environ, {"LOG_FILE": log_path, "BANNED_FILE": ban_path}):
+                s = Sentinel(queue_maxsize=4)
+
+            f = open(log_path, "r", encoding="utf-8")
+            try:
+                f.seek(0, 2)
+                ino = os.fstat(f.fileno()).st_ino
+                pos = f.tell()
+                # Simule une troncature de log (copytruncate) avec taille finale < pos
+                with open(log_path, "w", encoding="utf-8") as wf:
+                    wf.write('192.0.2.50 - - [17/Feb/2026:12:00:00 +0000] "GET /.env HTTP/1.1" 404 10\n')
+                f, new_ino, new_pos = s._ouvrir_si_rotation(f, ino, pos)
+                self.assertEqual(new_pos, 0)
+                self.assertIn("/.env", f.readline())
+            finally:
+                f.close()
+
+    def test_bounded_queue_backpressure_drops_gracefully(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ban_path = os.path.join(tmpdir, "banned_ips.txt")
+            with patch.dict(os.environ, {"BANNED_FILE": ban_path}):
+                s = Sentinel(queue_maxsize=1)
+
+            ligne1 = '192.0.2.10 - - [17/Feb/2026:12:00:00 +0000] "GET /.env HTTP/1.1" 404 10'
+            ligne2 = '192.0.2.11 - - [17/Feb/2026:12:00:01 +0000] "GET /wp-admin HTTP/1.1" 404 10'
+            s._traiter_ligne(ligne1, sync=False)
+            with self.assertLogs("Sentinel", level="WARNING") as cm:
+                s._traiter_ligne(ligne2, sync=False)
+            self.assertTrue(any("File d'analyse saturee" in msg for msg in cm.output))
+            self.assertEqual(s._analysis_queue.qsize(), 1)
 
 
 if __name__ == '__main__':
