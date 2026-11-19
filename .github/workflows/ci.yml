@@ -32,3 +32,18 @@ jobs:
           scanners: 'vuln,misconfig,secret'
           severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
+
+  firewall-agent-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firewall-agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Go vet
+        run: go vet ./...
+      - name: Run Go unit tests
+        run: go test -race -v ./...
