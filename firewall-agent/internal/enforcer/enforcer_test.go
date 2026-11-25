@@ -27,11 +27,14 @@ func TestDryRunEnforcerApplyBan(t *testing.T) {
 
 func TestNftablesEnforcerValidation(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if _, err := NewNftablesEnforcer("sentinel; rm", "banned_v4", nil, logger); err == nil {
+	if _, err := NewNftablesEnforcer("sentinel; rm", "banned_v4", "banned_v6", nil, logger); err == nil {
 		t.Fatal("expected error for unsafe table identifier")
 	}
-	if _, err := NewNftablesEnforcer("sentinel", "banned-v4!", nil, logger); err == nil {
-		t.Fatal("expected error for unsafe set identifier")
+	if _, err := NewNftablesEnforcer("sentinel", "banned-v4!", "banned_v6", nil, logger); err == nil {
+		t.Fatal("expected error for unsafe IPv4 set identifier")
+	}
+	if _, err := NewNftablesEnforcer("sentinel", "banned_v4", "banned-v6!", nil, logger); err == nil {
+		t.Fatal("expected error for unsafe IPv6 set identifier")
 	}
 }
 
@@ -46,7 +49,7 @@ func TestNftablesEnforcerBuildsExactArgs(t *testing.T) {
 		return nil
 	}
 
-	e, err := NewNftablesEnforcer("sentinel", "banned_v4", runner, logger)
+	e, err := NewNftablesEnforcer("sentinel", "banned_v4", "banned_v6", runner, logger)
 	if err != nil {
 		t.Fatalf("unexpected constructor error: %v", err)
 	}
@@ -63,6 +66,29 @@ func TestNftablesEnforcerBuildsExactArgs(t *testing.T) {
 	if !reflect.DeepEqual(gotArgs, wantArgs) {
 		t.Fatalf("args mismatch: got %v, want %v", gotArgs, wantArgs)
 	}
+
+	ipv6 := netip.MustParseAddr("2001:db8::42")
+	if err := e.ApplyBan(context.Background(), ipv6, 15*time.Minute); err != nil {
+		t.Fatalf("unexpected IPv6 apply error: %v", err)
+	}
+	wantV6Args := []string{"add", "element", "inet", "sentinel", "banned_v6", "{ 2001:db8::42 timeout 900s }"}
+	if !reflect.DeepEqual(gotArgs, wantV6Args) {
+		t.Fatalf("IPv6 args mismatch: got %v, want %v", gotArgs, wantV6Args)
+	}
+}
+
+func TestNftablesEnforcerRejectsIPv6WhenUnconfigured(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	runner := func(_ context.Context, _ string, _ ...string) error {
+		return nil
+	}
+	e, err := NewNftablesEnforcer("sentinel", "banned_v4", "", runner, logger)
+	if err != nil {
+		t.Fatalf("unexpected constructor error: %v", err)
+	}
+	if err := e.ApplyBan(context.Background(), netip.MustParseAddr("2001:db8::1"), time.Minute); err == nil {
+		t.Fatal("expected error when IPv6 set is not configured")
+	}
 }
 
 func TestNftablesEnforcerPropagatesRunnerError(t *testing.T) {
@@ -70,7 +96,7 @@ func TestNftablesEnforcerPropagatesRunnerError(t *testing.T) {
 	runner := func(_ context.Context, _ string, _ ...string) error {
 		return errors.New("permission denied")
 	}
-	e, err := NewNftablesEnforcer("sentinel", "banned_v4", runner, logger)
+	e, err := NewNftablesEnforcer("sentinel", "banned_v4", "banned_v6", runner, logger)
 	if err != nil {
 		t.Fatalf("unexpected constructor error: %v", err)
 	}

@@ -67,21 +67,25 @@ func (d *DryRunEnforcer) Applied() []netip.Addr {
 	return out
 }
 
-// NftablesEnforcer inserts banned IP elements into a named inet nftables set.
+// NftablesEnforcer inserts banned IP elements into named inet nftables sets (IPv4 and IPv6).
 type NftablesEnforcer struct {
 	table  string
-	set    string
+	setV4  string
+	setV6  string
 	runner CommandRunner
 	logger *slog.Logger
 }
 
-// NewNftablesEnforcer validates nftables identifiers and builds an enforcer.
-func NewNftablesEnforcer(table, set string, runner CommandRunner, logger *slog.Logger) (*NftablesEnforcer, error) {
+// NewNftablesEnforcer validates nftables identifiers and builds a dual-stack enforcer.
+func NewNftablesEnforcer(table, setV4, setV6 string, runner CommandRunner, logger *slog.Logger) (*NftablesEnforcer, error) {
 	if !validNftIdent.MatchString(table) {
 		return nil, fmt.Errorf("invalid nftables table name: %q", table)
 	}
-	if !validNftIdent.MatchString(set) {
-		return nil, fmt.Errorf("invalid nftables set name: %q", set)
+	if !validNftIdent.MatchString(setV4) {
+		return nil, fmt.Errorf("invalid nftables IPv4 set name: %q", setV4)
+	}
+	if setV6 != "" && !validNftIdent.MatchString(setV6) {
+		return nil, fmt.Errorf("invalid nftables IPv6 set name: %q", setV6)
 	}
 	if runner == nil {
 		runner = defaultCommandRunner
@@ -91,24 +95,35 @@ func NewNftablesEnforcer(table, set string, runner CommandRunner, logger *slog.L
 	}
 	return &NftablesEnforcer{
 		table:  table,
-		set:    set,
+		setV4:  setV4,
+		setV6:  setV6,
 		runner: runner,
 		logger: logger,
 	}, nil
 }
 
-// ApplyBan executes "nft add element inet <table> <set> { <ip> timeout <ttl>s }" directly.
+// ApplyBan executes "nft add element inet <table> <set> { <ip> timeout <ttl>s }" directly,
+// routing IPv4 and IPv6 addresses to their dedicated nftables sets.
 func (n *NftablesEnforcer) ApplyBan(ctx context.Context, ip netip.Addr, ttl time.Duration) error {
 	if !ip.IsValid() || ip.Zone() != "" {
 		return fmt.Errorf("invalid IP address: %v", ip)
 	}
+	ip = ip.Unmap()
 	seconds := int(ttl.Seconds())
 	if seconds < 1 {
 		return fmt.Errorf("ttl must be at least 1s")
 	}
 
+	targetSet := n.setV4
+	if ip.Is6() {
+		if n.setV6 == "" {
+			return fmt.Errorf("IPv6 ban requested for %s but no nftables IPv6 set is configured", ip.String())
+		}
+		targetSet = n.setV6
+	}
+
 	elem := fmt.Sprintf("{ %s timeout %ds }", ip.String(), seconds)
-	if err := n.runner(ctx, "nft", "add", "element", "inet", n.table, n.set, elem); err != nil {
+	if err := n.runner(ctx, "nft", "add", "element", "inet", n.table, targetSet, elem); err != nil {
 		return fmt.Errorf("nftables add element failed for %s: %w", ip.String(), err)
 	}
 
@@ -117,7 +132,7 @@ func (n *NftablesEnforcer) ApplyBan(ctx context.Context, ip netip.Addr, ttl time
 		"mode", "nftables",
 		"ip", ip.String(),
 		"table", n.table,
-		"set", n.set,
+		"set", targetSet,
 		"ttl_seconds", seconds,
 	)
 	return nil
