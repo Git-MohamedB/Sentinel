@@ -47,3 +47,23 @@ jobs:
         run: go vet ./...
       - name: Run Go unit tests
         run: go test -race -v ./...
+      - name: Build static firewall-agent binary
+        run: CGO_ENABLED=0 go build -trimpath -o /tmp/firewall-agent ./cmd/firewall-agent
+
+  sbom-artifact:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate CycloneDX SBOM with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'cyclonedx'
+          output: 'sbom-cyclonedx.json'
+      - name: Upload CycloneDX SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-sbom-cyclonedx
+          path: sbom-cyclonedx.json
+          retention-days: 30

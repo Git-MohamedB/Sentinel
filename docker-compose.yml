@@ -54,6 +54,31 @@ services:
       - "no-new-privileges:true"
     restart: unless-stopped
 
+  # ====================================================
+  # Service Firewall Agent (profil optionnel, dry-run par defaut)
+  # ====================================================
+  firewall-agent:
+    profiles:
+      - firewall
+    build: ./firewall-agent
+    container_name: sentinel_firewall_agent
+    depends_on:
+      - sentinel
+    ports:
+      - "${METRICS_BIND_IP:-127.0.0.1}:9108:9108"
+    volumes:
+      - ./sentinel/banned_ips.txt:/data/banned_ips.txt:ro
+    networks:
+      - sentinel_net
+    mem_limit: 128m
+    cpus: 0.25
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    restart: unless-stopped
+
 networks:
   sentinel_net:
     driver: bridge
