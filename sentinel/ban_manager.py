@@ -1,9 +1,13 @@
+import ipaddress
 import logging
 import os
+import re
 import threading
 from datetime import datetime
 
 logger = logging.getLogger("Sentinel.BanManager")
+
+_UNSAFE_REASON_RE = re.compile(r"[\r\n|]+")
 
 
 class GestionnaireBannissement:
@@ -25,30 +29,42 @@ class GestionnaireBannissement:
                     for ligne in f:
                         ip = ligne.split("|")[0].strip()
                         if ip:
-                            self._ips_bannies.add(ip)
+                            try:
+                                self._ips_bannies.add(str(ipaddress.ip_address(ip)))
+                            except ValueError:
+                                continue
             except Exception as e:
                 logger.warning(f"Erreur lecture fichier banni : {e}")
 
-    def ban_ip(self, ip: str, raison: str = "Détectée par l'IA"):
+    def ban_ip(self, ip: str, raison: str = "Détectée par l'IA") -> bool:
+        try:
+            normalized_ip = str(ipaddress.ip_address(str(ip).strip()))
+        except ValueError:
+            logger.warning("Tentative de bannissement rejetee : IP invalide", extra={"event": "invalid_ban_ip"})
+            return False
+
+        safe_reason = _UNSAFE_REASON_RE.sub(" ", str(raison)).strip()[:200] or "Détectée par l'IA"
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        enregistrement = f"{ip} | {timestamp} | {raison}"
+        enregistrement = f"{normalized_ip} | {timestamp} | {safe_reason}"
 
         with self._lock:
-            if ip in self._ips_bannies:
-                return
+            if normalized_ip in self._ips_bannies:
+                return False
 
             try:
                 with open(self._fichier, "a", encoding="utf-8") as f:
                     f.write(enregistrement + "\n")
                     f.flush()
                     os.fsync(f.fileno())
-                self._ips_bannies.add(ip)
+                self._ips_bannies.add(normalized_ip)
                 logger.warning(
                     f"[BANNI] IP BANNIE : {enregistrement}",
-                    extra={"event": "ip_banned", "ip": ip, "reason": raison},
+                    extra={"event": "ip_banned", "ip": normalized_ip, "reason": safe_reason},
                 )
+                return True
             except Exception as e:
                 logger.error(f"Erreur écriture fichier banni : {e}")
+                return False
 
     def est_bannie(self, ip: str) -> bool:
         with self._lock:
