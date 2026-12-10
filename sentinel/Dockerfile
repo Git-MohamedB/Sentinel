@@ -19,4 +19,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY --chown=root:root *.py ./
 
 USER sentinel
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["python", "-c", "import os, sys; ok = 'sentinel.py' in open('/proc/1/cmdline', 'rb').read().decode('utf-8', 'ignore') and os.path.isfile(os.getenv('BANNED_FILE', '/app/data/banned_ips.txt')); sys.exit(0 if ok else 1)"]
+
 CMD ["python", "-u", "sentinel.py"]
