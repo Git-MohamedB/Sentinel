@@ -37,7 +37,7 @@ class ReportGenerator:
         top_raisons = Counter(raisons).most_common(5)
 
         print("=" * 60)
-        print(f"🛡️ RAPPORT DE SÉCURITÉ SENTINEL — {datetime.now().strftime('%d/%m/%Y %H:%M')}")
+        print(f"🛡️ RAPPORT DE SÉCURITÉ SENTINEL - {datetime.now().strftime('%d/%m/%Y %H:%M')}")
         print("=" * 60)
         print(f"• Total des IP bannies : {total_bans}")
         

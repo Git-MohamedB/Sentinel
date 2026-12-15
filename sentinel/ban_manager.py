@@ -67,8 +67,12 @@ class GestionnaireBannissement:
                 return False
 
     def est_bannie(self, ip: str) -> bool:
+        try:
+            normalized_ip = str(ipaddress.ip_address(str(ip).strip()))
+        except ValueError:
+            return False
         with self._lock:
-            return ip in self._ips_bannies
+            return normalized_ip in self._ips_bannies
 
     @property
     def nombre_bannies(self):

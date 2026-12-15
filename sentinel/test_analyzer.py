@@ -128,6 +128,17 @@ class TestGestionnaireBannissement(unittest.TestCase):
             self.assertEqual(len(lignes), 1)
             self.assertNotIn("203.0.113.99 | fake", lignes[0])
 
+    def test_est_bannie_normalizes_ipv6_and_rejects_invalid(self):
+        """Verifie la normalisation IPv6/espaces dans est_bannie."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fichier_banni = os.path.join(tmpdir, "banned_ips.txt")
+            gestionnaire = GestionnaireBannissement(fichier_banni=fichier_banni)
+
+            self.assertTrue(gestionnaire.ban_ip("2001:0db8::0001", "Scan IPv6"))
+            self.assertTrue(gestionnaire.est_bannie("2001:db8::1"))
+            self.assertTrue(gestionnaire.est_bannie(" 2001:0db8:0:0::1 "))
+            self.assertFalse(gestionnaire.est_bannie("not-an-ip"))
+
 
 class TestClientOllama(unittest.TestCase):
     @patch("ollama_client.requests.post")
