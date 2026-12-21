@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import time
+from urllib.parse import urlparse
 
 import requests
 
@@ -35,7 +36,11 @@ class ClientOllama:
     )
 
     def __init__(self, hote: str = None, modele: str = "llama3:8b", timeout: int = 30):
-        self._hote = hote or os.getenv("OLLAMA_HOST", "http://localhost:11434")
+        raw_hote = (hote or os.getenv("OLLAMA_HOST", "http://localhost:11434")).strip().rstrip("/")
+        parsed = urlparse(raw_hote)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError(f"OLLAMA_HOST invalide : {raw_hote!r}")
+        self._hote = raw_hote
         self._modele = modele
         self._timeout = timeout
         self._url_api = f"{self._hote}/api/generate"
@@ -53,7 +58,12 @@ class ClientOllama:
 
         start = time.perf_counter()
         try:
-            reponse = requests.post(self._url_api, json=payload, timeout=self._timeout)
+            reponse = requests.post(
+                self._url_api,
+                json=payload,
+                timeout=self._timeout,
+                allow_redirects=False,
+            )
             reponse.raise_for_status()
             raw_verdict = str(reponse.json().get("response", "")).strip().upper()
             verdict = raw_verdict.strip(" \t\r\n.,!?:;\"'")

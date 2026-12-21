@@ -1,3 +1,4 @@
+import ipaddress
 import re
 import logging
 from typing import Optional
@@ -48,7 +49,7 @@ class AnalyseurLigne:
     ]
 
     REGEX_LOG_NGINX = re.compile(
-        r'(?P<ip>\d{1,3}(?:\.\d{1,3}){3})\s+-\s+-\s+'
+        r'(?P<ip>[0-9a-fA-F:.]+)\s+-\s+-\s+'
         r'\[(?P<date>[^\]]+)\]\s+'
         r'"(?P<methode>\w+)\s+(?P<uri>[^\s]+)\s+[^"]*"\s+'
         r'(?P<status>\d{3})\s+'
@@ -65,15 +66,16 @@ class AnalyseurLigne:
         match = self.REGEX_LOG_NGINX.search(ligne)
         if not match:
             return None
-        return match.groupdict()
+        infos = match.groupdict()
+        try:
+            infos["ip"] = str(ipaddress.ip_address(infos["ip"]))
+        except ValueError:
+            return None
+        return infos
 
     def est_suspecte(self, ligne: str) -> bool:
         # Décoder l'URL avant analyse
         ligne_decodee = unquote(ligne.replace("+", " "))
-
-        infos = self.parser_ligne(ligne)
-        if infos and infos["methode"] == "GET" and infos["uri"] in ("/", "/index.html"):
-            return False
 
         for motif in self._motifs_compiles:
             if motif.search(ligne_decodee):

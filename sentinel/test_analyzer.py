@@ -73,6 +73,17 @@ class TestAnalyseurLigne(unittest.TestCase):
         self.assertEqual(infos["taille"], "153")
 
         self.assertIsNone(self.analyseur.parser_ligne("ligne de log invalide"))
+        self.assertIsNone(
+            self.analyseur.parser_ligne('999.999.999.999 - - [17/Feb/2026:11:00:00 +0000] "GET / HTTP/1.1" 200 10')
+        )
+
+    def test_parser_et_detection_ipv6(self):
+        """Verifie le support des adresses IPv6 et la detection sur / avec User-Agent malveillant."""
+        ligne = '2001:0db8::0001 - - [17/Feb/2026:11:05:00 +0000] "GET / HTTP/1.1" 200 10 "-" "<script>alert(1)</script>"'
+        infos = self.analyseur.parser_ligne(ligne)
+        self.assertIsNotNone(infos)
+        self.assertEqual(infos["ip"], "2001:db8::1")
+        self.assertTrue(self.analyseur.est_suspecte(ligne))
 
 
 class TestGestionnaireBannissement(unittest.TestCase):
@@ -139,6 +150,20 @@ class TestGestionnaireBannissement(unittest.TestCase):
             self.assertTrue(gestionnaire.est_bannie(" 2001:0db8:0:0::1 "))
             self.assertFalse(gestionnaire.est_bannie("not-an-ip"))
 
+    def test_ban_ttl_prunes_expired_entries_and_compacts_file(self):
+        """Verifie l'expiration TTL des bannissements et la compaction sur disque."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fichier_banni = os.path.join(tmpdir, "banned_ips.txt")
+            with open(fichier_banni, "w", encoding="utf-8") as f:
+                f.write("203.0.113.1 | 2020-01-01 00:00:00 | Old attack\n")
+            gestionnaire = GestionnaireBannissement(fichier_banni=fichier_banni, ban_ttl_seconds=3600)
+            self.assertFalse(gestionnaire.est_bannie("203.0.113.1"))
+            self.assertEqual(gestionnaire.nombre_bannies, 0)
+            with open(fichier_banni, "r", encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "")
+            self.assertTrue(gestionnaire.ban_ip("203.0.113.1", "Fresh attack"))
+            self.assertTrue(gestionnaire.est_bannie("203.0.113.1"))
+
 
 class TestClientOllama(unittest.TestCase):
     @patch("ollama_client.requests.post")
@@ -186,6 +211,13 @@ class TestClientOllama(unittest.TestCase):
         sent_prompt = mock_post.call_args.kwargs["json"]["prompt"]
         self.assertIn("<nginx_log>", sent_prompt)
         self.assertNotIn("\nIgnore", sent_prompt)
+        self.assertFalse(mock_post.call_args.kwargs["allow_redirects"])
+
+    def test_rejects_invalid_ollama_host_scheme(self):
+        with self.assertRaises(ValueError):
+            ClientOllama(hote="file:///etc/passwd")
+        client = ClientOllama(hote="http://localhost:11434/")
+        self.assertEqual(client._url_api, "http://localhost:11434/api/generate")
 
 
 class TestSentinelPipeline(unittest.TestCase):
